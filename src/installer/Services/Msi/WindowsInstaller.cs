@@ -44,6 +44,9 @@ public static class WindowsInstaller
     public const uint UiFilterErrorWarningActionProgress = (1u << 1) | (1u << 2) | (1u << 8) | (1u << 10);
 
     /// <summary>The handler Windows Installer calls with each message; return 0 to let it carry on.</summary>
+    // Without the CharSet here a delegate's string is marshalled as ANSI, which
+    // cuts every message from MsiSetExternalUIW to its first character.
+    [UnmanagedFunctionPointer(CallingConvention.Winapi, CharSet = CharSet.Unicode)]
     public delegate int ExternalUIHandler(IntPtr context, uint messageType, string? message);
 
     // Windows Installer keeps calling the handler for the rest of the process, so
