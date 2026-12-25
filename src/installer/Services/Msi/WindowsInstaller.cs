@@ -73,6 +73,9 @@ public static class WindowsInstaller
         MsiSetExternalUIW(handler, filter, IntPtr.Zero);
     }
 
+    /// <summary>True once an install or removal in this process has returned 3010 or 1641.</summary>
+    public static bool RebootNeeded { get; private set; }
+
     public static void InstallProduct(string packagePath, string commandLine) =>
         CheckInstallResult(MsiInstallProductW(packagePath, commandLine));
 
@@ -128,6 +131,7 @@ public static class WindowsInstaller
     {
         if (result is 0 or ERROR_SUCCESS_REBOOT_REQUIRED or ERROR_SUCCESS_REBOOT_INITIATED)
         {
+            RebootNeeded |= result != 0;
             return;
         }
         throw new MsiException((int)result);

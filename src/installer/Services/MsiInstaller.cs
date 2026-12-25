@@ -36,15 +36,8 @@ public class MsiInstaller
         if (!File.Exists(msiPath))
             throw new FileNotFoundException($"Package file not found: {msiPath}");
 
-        using var db = new Database(Path.GetFullPath(msiPath), DatabaseOpenMode.ReadOnly);
-
-        string Property(string name)
-        {
-            using var view = db.OpenView($"SELECT `Value` FROM `Property` WHERE `Property` = '{name}'");
-            view.Execute();
-            using var record = view.Fetch();
-            return record?.GetString(1) ?? string.Empty;
-        }
+        using var db = MsiDatabase.OpenReadOnly(Path.GetFullPath(msiPath));
+        string Property(string name) => db.GetProperty(name) ?? string.Empty;
 
         return new MsiInfo(
             Property("ProductName"),
@@ -267,8 +260,8 @@ public class MsiInstaller
             result.Message = $"Installed {productName} {productVersion}";
             result.ExitCode = 0;
 
-            // DTF does not throw for 3010 or 1641; it records them on these flags.
-            if (Installer.RebootRequired || Installer.RebootInitiated)
+            // 3010 and 1641 do not throw.
+            if (WindowsInstaller.RebootNeeded)
             {
                 logs.Add("Reboot required to complete installation");
                 result.Message += " (reboot required)";
