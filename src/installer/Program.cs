@@ -8,6 +8,7 @@ using System.CommandLine.Binding;
 using System.Diagnostics.CodeAnalysis;
 using System.Reflection;
 using System.Runtime.Versioning;
+using System.Security;
 using System.Text.Json;
 using System.Text.Json.Serialization;
 
@@ -342,10 +343,64 @@ class Program
         }
     }
 
+    static bool IsMsi(string packagePath) =>
+        Path.GetExtension(packagePath).Equals(".msi", StringComparison.OrdinalIgnoreCase);
+
+    static void ShowMsiInfo(MsiInfo msi, bool plistFormat)
+    {
+        if (plistFormat)
+        {
+            static string Entry(string key, string value) =>
+                $"    <key>{key}</key><string>{SecurityElement.Escape(value)}</string>";
+
+            Console.WriteLine("<?xml version=\"1.0\" encoding=\"UTF-8\"?>");
+            Console.WriteLine("<plist version=\"1.0\">");
+            Console.WriteLine("<dict>");
+            Console.WriteLine(Entry("Name", msi.Name));
+            Console.WriteLine(Entry("Version", msi.Version));
+            Console.WriteLine(Entry("Description", msi.Description));
+            Console.WriteLine(Entry("PackageType", nameof(PackageType.Msi)));
+            Console.WriteLine(Entry("Authors", msi.Manufacturer));
+            Console.WriteLine(Entry("Id", msi.ProductCode));
+            Console.WriteLine("</dict>");
+            Console.WriteLine("</plist>");
+        }
+        else
+        {
+            Console.WriteLine($"Package Type: {PackageType.Msi}");
+            Console.WriteLine($"Package: {msi.Name}");
+            Console.WriteLine($"Version: {msi.Version}");
+            Console.WriteLine($"Description: {msi.Description}");
+            Console.WriteLine($"Author: {msi.Manufacturer}");
+            Console.WriteLine($"Product Code: {msi.ProductCode}");
+            Console.WriteLine($"Upgrade Code: {msi.UpgradeCode}");
+        }
+    }
+
+    // An MSI declares no restart action or license up front, so those read as for a .nupkg.
+    static string QueryMsi(MsiInfo msi, string? flag) => flag?.ToLower() switch
+    {
+        "restartaction" => "None",
+        "name" => msi.Name,
+        "version" => msi.Version,
+        "description" => msi.Description,
+        "author" => msi.Manufacturer,
+        "license" => string.Empty,
+        "id" => msi.ProductCode,
+        "packagetype" => nameof(PackageType.Msi),
+        _ => $"Unknown query flag: {flag}"
+    };
+
     static async Task ShowPackageInfoAsync(InstallOptions options, PackageInstaller installer, ILogger<Program> logger)
     {
         try
         {
+            if (IsMsi(options.PackagePath))
+            {
+                ShowMsiInfo(MsiInstaller.ReadInfo(options.PackagePath), options.PlistFormat);
+                return;
+            }
+
             var packageInfo = await installer.GetPackageInfoAsync(options.PackagePath);
             
             if (options.PlistFormat)
@@ -404,7 +459,7 @@ class Program
                 Console.WriteLine($"Payload Files: {packageInfo.PayloadFiles.Count}");
                 Console.WriteLine($"Has Pre-install Script: {packageInfo.HasPreInstallScript}");
                 Console.WriteLine($"Has Post-install Script: {packageInfo.HasPostInstallScript}");
-                Console.WriteLine($"Has Chocolatey Scripts: {packageInfo.HasChocolateyBeforeInstall || packageInfo.HasChocolateyInstall}");
+                Console.WriteLine($"Has Chocolatey Scripts: {packageInfo.HasChocolateyBeforeModify || packageInfo.HasChocolateyBeforeInstall || packageInfo.HasChocolateyInstall}");
             }
             
             // Clean up temp directory
@@ -424,6 +479,12 @@ class Program
     {
         try
         {
+            if (IsMsi(options.PackagePath))
+            {
+                Console.WriteLine(QueryMsi(MsiInstaller.ReadInfo(options.PackagePath), options.QueryFlag));
+                return;
+            }
+
             var packageInfo = await installer.GetPackageInfoAsync(options.PackagePath);
             
             var result = options.QueryFlag?.ToLower() switch

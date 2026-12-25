@@ -261,6 +261,7 @@ public class PackageInstaller
                 {
                     var yamlContent = await File.ReadAllTextAsync(buildInfoPath);
                     packageInfo.BuildInfo = _yamlDeserializer.Deserialize<BuildInfo>(yamlContent);
+                    packageInfo.BuildInfo?.ApplyProduct();
                 }
             }
 
@@ -269,6 +270,7 @@ public class PackageInstaller
             packageInfo.HasPostInstallScript = File.Exists(Path.Combine(tempDir, "scripts", "postinstall.ps1"));
             packageInfo.HasChocolateyBeforeInstall = File.Exists(Path.Combine(tempDir, "tools", "chocolateyBeforeInstall.ps1"));
             packageInfo.HasChocolateyInstall = File.Exists(Path.Combine(tempDir, "tools", "chocolateyInstall.ps1"));
+            packageInfo.HasChocolateyBeforeModify = File.Exists(Path.Combine(tempDir, "tools", "chocolateyBeforeModify.ps1"));
 
             // Get payload files - different structure for each package type
             if (packageType == PackageType.Nupkg)
@@ -378,7 +380,7 @@ public class PackageInstaller
                 // Check if we need elevation for the install path
                 needsElevation = RequiresElevation(resolvedInstallPath);
             }
-            else if (packageInfo.HasChocolateyInstall || packageInfo.HasChocolateyBeforeInstall || packageInfo.HasPreInstallScript || packageInfo.HasPostInstallScript)
+            else if (packageInfo.HasChocolateyInstall || packageInfo.HasChocolateyBeforeInstall || packageInfo.HasChocolateyBeforeModify || packageInfo.HasPreInstallScript || packageInfo.HasPostInstallScript)
             {
                 // Scripts often need elevation
                 needsElevation = true;
@@ -440,6 +442,25 @@ public class PackageInstaller
             {
                 // Installer-type package: scripts handle installation
                 logs.Add("Mode: Installer-type package (scripts handle installation)");
+            }
+
+            // cimipkg puts a .nupkg's preinstall scripts in chocolateyBeforeModify.ps1.
+            // Chocolatey only runs it on upgrade; here it runs before every install.
+            if (packageInfo.HasChocolateyBeforeModify)
+            {
+                logs.Add("Script: Running tools/chocolateyBeforeModify.ps1...");
+                var modifyResult = await RunPowerShellScriptAsync(
+                    Path.Combine(packageInfo.ExtractedPath, "tools", "chocolateyBeforeModify.ps1"),
+                    packageInfo.ExtractedPath, options);
+
+                if (modifyResult.ExitCode != 0)
+                {
+                    result.Message = $"Chocolatey before-modify script failed: {modifyResult.Output}";
+                    result.ExitCode = modifyResult.ExitCode;
+                    return result;
+                }
+                logs.AddRange(modifyResult.Logs);
+                logs.Add("Script: tools/chocolateyBeforeModify.ps1 completed successfully");
             }
 
             // Run pre-install script

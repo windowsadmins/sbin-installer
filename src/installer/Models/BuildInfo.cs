@@ -8,6 +8,12 @@ namespace SbinInstaller.Models;
 /// </summary>
 public class BuildInfo
 {
+    /// <summary>
+    /// The product block cimipkg writes. Hand-written files use the flat keys below.
+    /// </summary>
+    [YamlMember(Alias = "product")]
+    public ProductBlock? Product { get; set; }
+
     [YamlMember(Alias = "name")]
     public string Name { get; set; } = string.Empty;
 
@@ -37,6 +43,48 @@ public class BuildInfo
 
     [YamlMember(Alias = "restart_action")]
     public string RestartAction { get; set; } = "None";
+
+    /// <summary>
+    /// Fills any empty flat field from the product block.
+    /// </summary>
+    public void ApplyProduct()
+    {
+        if (Product == null) return;
+
+        static string Pick(string flat, string? nested) =>
+            string.IsNullOrEmpty(flat) ? nested ?? string.Empty : flat;
+
+        Name = Pick(Name, Product.Name);
+        Version = Pick(Version, Product.Version);
+        Author = Pick(Author, Product.Developer);
+        Description = Pick(Description, Product.Description);
+        License = Pick(License, Product.License);
+        Homepage = Pick(Homepage, Product.Url);
+    }
+}
+
+/// <summary>
+/// The product section of a cimipkg build-info.yaml
+/// </summary>
+public class ProductBlock
+{
+    [YamlMember(Alias = "name")]
+    public string? Name { get; set; }
+
+    [YamlMember(Alias = "version")]
+    public string? Version { get; set; }
+
+    [YamlMember(Alias = "developer")]
+    public string? Developer { get; set; }
+
+    [YamlMember(Alias = "description")]
+    public string? Description { get; set; }
+
+    [YamlMember(Alias = "license")]
+    public string? License { get; set; }
+
+    [YamlMember(Alias = "url")]
+    public string? Url { get; set; }
 }
 
 /// <summary>

@@ -66,6 +66,17 @@ public class InstallResult
 }
 
 /// <summary>
+/// Identity of an .msi, read from its Property table
+/// </summary>
+public record MsiInfo(
+    string Name,
+    string Version,
+    string Manufacturer,
+    string Description,
+    string ProductCode,
+    string UpgradeCode);
+
+/// <summary>
 /// Package information extracted from .pkg or .nupkg file
 /// </summary>
 public class PackageInfo
@@ -80,6 +91,7 @@ public class PackageInfo
     public bool HasPostInstallScript { get; set; }
     public bool HasChocolateyBeforeInstall { get; set; }
     public bool HasChocolateyInstall { get; set; }
+    public bool HasChocolateyBeforeModify { get; set; }
 
     /// <summary>
     /// Get package name, preferring .nuspec id over build-info name
