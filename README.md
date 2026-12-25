@@ -80,13 +80,13 @@ removal) is tuned for the conventions cimipkg embeds.
 1. Reads `ProductName`, `ProductVersion`, `UpgradeCode` from the MSI property table
 2. Detects conflicting products (by UpgradeCode or display name) — handles WiX-to-cimipkg transitions — and removes them **before** installing, so the new package's files are laid down last
 3. Installs the new MSI silently via the in-process Windows Installer API (`ALLUSERS=1`, `REBOOT=ReallySuppress`). **No `REINSTALL`/repair pass** — a plain install lets the cimipkg MSI run its own sequence (scripts via custom actions, payload overwrite via synthetic File.Version, supersede via the Upgrade table). Invoking the repair engine would trip Windows **SecureRepair** and abort with 1603/1625 on managed clients, so it is deliberately never used.
-4. Writes a verbose Windows Installer log to `C:\ProgramData\ManagedUtilities\logs\sbin-installer\cimian_msi_*.log` (see Logging below)
+4. Writes a verbose Windows Installer log to `C:\ProgramData\ManagedUtilities\logs\<yyyy-MM-dd>\sbin-installer\cimian_msi_*.log` (see Logging below)
 
 ### Logging
 
-Every run appends to `C:\ProgramData\ManagedUtilities\logs\sbin-installer.log`, created on first use. When that directory is not writable (a non-elevated user) the log falls back to `%LOCALAPPDATA%\sbin-installer\logs\sbin-installer.log`. Lines are `[yyyy-MM-dd HH:mm:ss] LEVEL message` in local time; the file rolls at 5 MB to `sbin-installer.log.1` through `.5`, newest first.
+Every run appends to `C:\ProgramData\ManagedUtilities\logs\<yyyy-MM-dd>\sbin-installer.log`, one directory per day, created on first use. When that directory is not writable (a non-elevated user) the log falls back to `%LOCALAPPDATA%\sbin-installer\logs\<yyyy-MM-dd>\sbin-installer.log`. Lines are `[yyyy-MM-dd HH:mm:ss] LEVEL message` in local time; the file rolls at 5 MB to `sbin-installer.log.1` through `.5`, newest first. The same entries are also written as JSON lines to `events.jsonl` beside it. Day directories older than 30 days are removed.
 
-The log records each install and uninstall request (package path, target, flags), the exit code and outcome, and the path of the verbose Windows Installer log for that MSI. Verbose MSI logs go in the `sbin-installer` sub-directory next to the tool log and are deleted at startup once they are older than 30 days. Console output is unchanged and is not the log.
+The log records each install and uninstall request (package path, target, flags), the exit code and outcome, and the path of the verbose Windows Installer log for that MSI. Verbose MSI logs go in the `sbin-installer` sub-directory next to the tool log and are removed with their day directory. Console output is unchanged and is not the log.
 
 ### .nupkg Format (NuGet/Chocolatey)
 
@@ -165,8 +165,10 @@ installer.exe osquery.5.19.0.nupkg
 ```bash
 installer --pkg package.msi --target /
 installer --pkg package.nupkg --target /
-installer --pkg C:\packages\myapp.msi --target C:\Program Files
+installer --pkg "C:\packages\my app.msi"
 ```
+
+An `.msi` decides where its own files go, so `--target` does not move it.
 
 ### Package Information
 ```bash
@@ -295,7 +297,7 @@ the full placeholder reference.
 
 **MSI Installer (Recommended)**
 ```bash
-msiexec /i sbin-installer.msi /quiet
+msiexec /i installer-x64-<version>.msi /quiet
 ```
 
 **Portable Executable**
@@ -307,7 +309,7 @@ installer --pkg package.msi --target /
 
 - **GitHub Actions CI/CD**: Automated builds for x64/ARM64/x86 architectures
 - **Code Signing**: Certificate-based signing with timestamp validation
-- **Silent Installation**: `msiexec /i sbin-installer.msi /quiet`
+- **Silent Installation**: `msiexec /i installer-x64-<version>.msi /quiet`
 - **Elevation Handling**: Auto-detects `sudo` (Win11 22H2+) or PowerShell UAC
 - **Path Management**: Uses `%ProgramW6432%` for proper architecture detection
 
