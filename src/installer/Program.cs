@@ -103,7 +103,7 @@ class Program
         // Security options
         var allowUntrustedOption = new Option<bool>(
             aliases: new[] { "--allowUntrusted", "-allowUntrusted" },
-            description: "Allow installing packages with untrusted signatures");
+            description: "Accepted for compatibility; no effect (package signatures are not verified)");
 
         // Version and help
         var versionOption = new Option<bool>(

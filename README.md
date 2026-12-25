@@ -205,7 +205,7 @@ Closely mirrors macOS `/usr/sbin/installer` options:
 | `--verboseR` | Display detailed information with simplified progress |
 | `--dumplog` | Write log information to standard error |
 | `--plist` | Display information in XML plist format |
-| `--allowUntrusted` | Allow untrusted package signatures |
+| `--allowUntrusted` | Accepted for compatibility; has no effect, because package signatures are not verified |
 | `--vers` | Display version information |
 | `--config` | Display command line parameters |
 
@@ -270,7 +270,7 @@ the full placeholder reference.
 - **Automatic elevation detection** - Warns when admin rights are required
 - **Target validation** - Ensures appropriate permissions for installation paths
 - **Script execution** - Runs PowerShell scripts with bypass execution policy
-- **Signature validation** - Supports `--allowUntrusted` for unsigned packages
+- **No signature verification** - Packages are not checked for a trusted signature. A signature record in a `.pkg` holds a hash and a certificate thumbprint, which is not proof of who built it. Verify packages before handing them to the installer
 
 ## Comparison
 
