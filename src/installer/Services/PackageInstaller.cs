@@ -276,12 +276,7 @@ public class PackageInstaller
             if (packageType == PackageType.Nupkg)
             {
                 // For .nupkg, content files are typically in lib/, content/, or directly in root
-                // Exclude metadata directories
-                var excludedDirs = new HashSet<string> { "_rels", "package", "tools" };
-                var allFiles = Directory.GetFiles(tempDir, "*", SearchOption.AllDirectories)
-                    .Where(f => !excludedDirs.Any(dir => f.Contains($"{Path.DirectorySeparatorChar}{dir}{Path.DirectorySeparatorChar}") 
-                                                      || f.StartsWith(Path.Combine(tempDir, dir))))
-                    .Where(f => !f.EndsWith(".nuspec", StringComparison.OrdinalIgnoreCase))
+                var allFiles = GetNupkgContentFiles(tempDir)
                     .Select(f => Path.GetRelativePath(tempDir, f))
                     .ToList();
                 
@@ -814,20 +809,31 @@ public class PackageInstaller
         File.Copy(source, target, true);
     }
 
+    /// <summary>
+    /// The files of an extracted .nupkg that are package content, leaving out the
+    /// scripts and the NuGet package's own plumbing.
+    /// </summary>
+    private static List<string> GetNupkgContentFiles(string extractedPath)
+    {
+        var excludedDirs = new HashSet<string> { "_rels", "package", "tools" };
+        var plumbing = new[] { "[Content_Types].xml", ".signature.p7s" }
+            .Select(name => Path.Combine(extractedPath, name))
+            .ToHashSet(StringComparer.OrdinalIgnoreCase);
+
+        return Directory.GetFiles(extractedPath, "*", SearchOption.AllDirectories)
+            .Where(f => !excludedDirs.Any(dir => f.Contains($"{Path.DirectorySeparatorChar}{dir}{Path.DirectorySeparatorChar}")
+                                              || f.StartsWith(Path.Combine(extractedPath, dir))))
+            .Where(f => !plumbing.Contains(f))
+            .Where(f => !f.EndsWith(".nuspec", StringComparison.OrdinalIgnoreCase))
+            .ToList();
+    }
+
     private void InstallNupkgContent(string extractedPath, string targetDir)
     {
         if (!Directory.Exists(targetDir))
             Directory.CreateDirectory(targetDir);
 
-        // Define directories to exclude from installation
-        var excludedDirs = new HashSet<string> { "_rels", "package", "tools" };
-
-        // Get all files except those in excluded directories and .nuspec files
-        var filesToInstall = Directory.GetFiles(extractedPath, "*", SearchOption.AllDirectories)
-            .Where(f => !excludedDirs.Any(dir => f.Contains($"{Path.DirectorySeparatorChar}{dir}{Path.DirectorySeparatorChar}") 
-                                              || f.StartsWith(Path.Combine(extractedPath, dir))))
-            .Where(f => !f.EndsWith(".nuspec", StringComparison.OrdinalIgnoreCase))
-            .ToList();
+        var filesToInstall = GetNupkgContentFiles(extractedPath);
 
         foreach (var file in filesToInstall)
         {
@@ -864,7 +870,10 @@ public class PackageInstaller
             await ExtractChocolateyHelpersAsync(helpersPath);
             
             // Build command that dots-sources the helpers then runs the script
-            arguments = $"-ExecutionPolicy Bypass -Command \"& {{ . '{helpersPath}'; . '{scriptPath}' }}\"";
+            // A dot-sourced script's 'exit n' only leaves that script, and -Command would
+            // still end with 0, so pass it on. $? is false after a non-zero 'exit', but not
+            // after a native command the script ran and carried on from.
+            arguments = $"-ExecutionPolicy Bypass -Command \"& {{ . '{helpersPath}'; . '{scriptPath}'; if (-not $?) {{ exit $LASTEXITCODE }} }}\"";
             
             _logger.LogDebug("Running Chocolatey script with helper shim: {ScriptPath}", scriptPath);
         }
@@ -1029,8 +1038,17 @@ public class PackageInstaller
         process.BeginErrorReadLine();
         
         await process.WaitForExitAsync();
-        
-        return (process.ExitCode, output.ToString(), logs);
+
+        var exitCode = process.ExitCode;
+
+        // As in Chocolatey, these mean the script succeeded and a restart is pending.
+        if (isChocolateyScript && exitCode is 1641 or 3010)
+        {
+            logs.Add($"Script: exit code {exitCode}, a restart is required to finish");
+            exitCode = 0;
+        }
+
+        return (exitCode, output.ToString(), logs);
     }
 
     /// <summary>
