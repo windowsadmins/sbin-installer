@@ -30,6 +30,31 @@ public class MsiInstaller
         _fileLog = fileLog;
     }
 
+    /// <summary>Reads an MSI's identity without installing it.</summary>
+    public static MsiInfo ReadInfo(string msiPath)
+    {
+        if (!File.Exists(msiPath))
+            throw new FileNotFoundException($"Package file not found: {msiPath}");
+
+        using var db = new Database(Path.GetFullPath(msiPath), DatabaseOpenMode.ReadOnly);
+
+        string Property(string name)
+        {
+            using var view = db.OpenView($"SELECT `Value` FROM `Property` WHERE `Property` = '{name}'");
+            view.Execute();
+            using var record = view.Fetch();
+            return record?.GetString(1) ?? string.Empty;
+        }
+
+        return new MsiInfo(
+            Property("ProductName"),
+            Property("ProductVersion"),
+            Property("Manufacturer"),
+            Property("ARPCOMMENTS"),
+            Property("ProductCode"),
+            Property("UpgradeCode"));
+    }
+
     /// <summary>Directory the verbose Windows Installer logs are written to.</summary>
     public static string VerboseLogDirectory(FileLog fileLog) =>
         Path.Combine(fileLog.DirectoryPath, VerboseLogSubdirectory);
@@ -250,6 +275,14 @@ public class MsiInstaller
             result.Success = true;
             result.Message = $"Installed {productName} {productVersion}";
             result.ExitCode = 0;
+
+            // DTF does not throw for 3010 or 1641; it records them on these flags.
+            if (Installer.RebootRequired || Installer.RebootInitiated)
+            {
+                logs.Add("Reboot required to complete installation");
+                result.Message += " (reboot required)";
+                result.RestartAction = "restart";
+            }
         }
         catch (InstallerException ex)
         {
@@ -257,31 +290,17 @@ public class MsiInstaller
             result.Message = $"MSI installation failed: {ex.Message}";
             result.ExitCode = ex.ErrorCode;
 
-            // Check for reboot-required (3010) -- install succeeded, just needs reboot
-            if (ex.ErrorCode == 3010)
+            // A bare 1603 is undiagnosable from the caller's log. The verbose MSI
+            // log enabled above holds the actual cause -- the failing action, any
+            // LaunchCondition text, and the CimianPre/Postinstall script output
+            // that cimipkg CAs stream in via Session.Log. Surface those lines here
+            // so the managing client's log answers "why" without a per-box hunt.
+            var diagnostics = ExtractFailureDiagnostics(logPath, productName);
+            if (diagnostics.Count > 0)
             {
-                logs.Add("Reboot required to complete installation");
-                result.Success = true;
-                // Overwrite the failure message set above -- this is a successful install.
-                result.Message = "Installation completed successfully (reboot required)";
-                result.RestartAction = "restart";
-                result.ExitCode = 0;
-                // Conflicts (if any) were already removed before the install above.
-            }
-            else
-            {
-                // A bare 1603 is undiagnosable from the caller's log. The verbose MSI
-                // log enabled above holds the actual cause -- the failing action, any
-                // LaunchCondition text, and the CimianPre/Postinstall script output
-                // that cimipkg CAs stream in via Session.Log. Surface those lines here
-                // so the managing client's log answers "why" without a per-box hunt.
-                var diagnostics = ExtractFailureDiagnostics(logPath, productName);
-                if (diagnostics.Count > 0)
-                {
-                    logs.Add("--- failure diagnostics from MSI log ---");
-                    logs.AddRange(diagnostics);
-                    result.Message = $"MSI installation failed: {ex.Message} | {diagnostics[^1]}";
-                }
+                logs.Add("--- failure diagnostics from MSI log ---");
+                logs.AddRange(diagnostics);
+                result.Message = $"MSI installation failed: {ex.Message} | {diagnostics[^1]}";
             }
         }
         catch (Exception ex)

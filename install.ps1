@@ -3,7 +3,7 @@
 # Installation script for sbin-installer
 param(
     [string]$CertificateThumbprint,
-    [string]$SourcePath = ".\dist\installer.exe",
+    [string]$SourcePath = ".\dist\$(if ("ARM64" -in $env:PROCESSOR_ARCHITECTURE, $env:PROCESSOR_ARCHITEW6432) { 'arm64' } else { 'x64' })\installer.exe",
     [switch]$Force
 )
 
