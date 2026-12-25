@@ -773,9 +773,24 @@ public class PackageInstaller
             if (!string.IsNullOrEmpty(targetFileDir) && !Directory.Exists(targetFileDir))
                 Directory.CreateDirectory(targetFileDir);
 
-            File.Copy(file, targetFile, true);
+            CopyOverwriting(file, targetFile);
             _logger.LogDebug("Copied: {Source} -> {Target}", file, targetFile);
         }
+    }
+
+    /// <summary>
+    /// File.Copy with overwrite, also when the existing file is read-only.
+    /// File.Copy refuses to replace a read-only file even for an administrator
+    /// (UnauthorizedAccessException), and a copy-type payload carries its source
+    /// attributes, so a package whose files are read-only (Unreal Engine ships tens of
+    /// thousands) installs once and then fails every upgrade over the same files.
+    /// </summary>
+    private static void CopyOverwriting(string source, string target)
+    {
+        var existing = new FileInfo(target);
+        if (existing.Exists && existing.Attributes.HasFlag(FileAttributes.ReadOnly))
+            existing.Attributes &= ~FileAttributes.ReadOnly;
+        File.Copy(source, target, true);
     }
 
     private void InstallNupkgContent(string extractedPath, string targetDir)
@@ -802,7 +817,7 @@ public class PackageInstaller
             if (!string.IsNullOrEmpty(targetFileDir) && !Directory.Exists(targetFileDir))
                 Directory.CreateDirectory(targetFileDir);
 
-            File.Copy(file, targetFile, true);
+            CopyOverwriting(file, targetFile);
             _logger.LogDebug("Copied .nupkg content: {Source} -> {Target}", file, targetFile);
         }
     }
