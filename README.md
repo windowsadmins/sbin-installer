@@ -359,3 +359,7 @@ dotnet publish src/installer/installer.csproj --configuration Release --runtime 
 - **PowerShell** for script execution
 - **Administrator privileges** for system-wide installations
 
+
+## Documentation
+
+The [wiki](https://github.com/windowsadmins/sbin-installer/wiki) is published from the [`wiki/`](wiki) folder. Change a page there by pull request; edits made directly on the wiki are overwritten.
